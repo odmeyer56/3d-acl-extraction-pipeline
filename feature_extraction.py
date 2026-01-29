@@ -171,6 +171,176 @@ print("\nProcesso completo para todos os pacientes!")
 import pyvista as pv
 import meshio
 from google.colab import drive
+
+# Montar o Google Drive
+drive.mount('/content/drive')
+
+# Função para salvar a malha em STL usando meshio
+def salvar_stl(malha, caminho_stl):
+    """Exporta uma malha PyVista para STL usando meshio."""
+    points = malha.points
+    if not malha.is_all_triangles:
+        raise ValueError("A malha não é composta apenas por triângulos. Triangularize a malha antes de salvar.")
+    cells = malha.faces.reshape(-1, 4)[:, 1:]  # Extrair células triangulares
+    meshio.write_points_cells(caminho_stl, points, [("triangle", cells)])
+    print(f"Malha salva em: {caminho_stl}")
+
+# Especificar o caminho da malha no Google Drive
+caminho_entrada = '/content/drive/MyDrive/dados_projeto/Teste/resultados_casos/paciente_001/skmtea_classe_1_corrigida_suavizada.stl'
+caminho_saida = '/content/drive/MyDrive/dados_projeto/Teste/resultados_casos/paciente_001/malha_filtrada.stl'
+
+# Carregar a malha
+print(f"Carregando a malha: {caminho_entrada}")
+malha = pv.read(caminho_entrada)
+
+# Diagnóstico inicial
+print("Diagnóstico da malha:")
+print(f"  Número de células (faces): {malha.n_cells}")
+print(f"  Número de pontos (vértices): {malha.n_points}")
+
+# Diagnosticar os tipos de células presentes
+print("Diagnóstico das células presentes na malha:")
+if malha.is_all_triangles:
+    print("A malha já é composta apenas por triângulos.")
+else:
+    print("A malha contém células que não são triângulos.")
+
+# Triangular a malha para compatibilidade com STL
+print("\nTriangulando a malha para compatibilidade com STL...")
+malha = malha.triangulate()
+
+# Separar componentes conectados usando o connectivity filter
+print("\nSeparando componentes conectados...")
+conectados = malha.connectivity()
+
+# Extrair componentes únicos
+rotulados = conectados["RegionId"]
+n_componentes = len(set(rotulados))
+print(f"Componentes encontrados: {n_componentes}")
+
+# Identificar o maior componente baseado na área
+maior_componente_id = max(set(rotulados), key=lambda r: conectados.threshold([r, r], scalars="RegionId").area)
+maior_componente = conectados.threshold([maior_componente_id, maior_componente_id], scalars="RegionId")
+maior_componente = maior_componente.extract_surface()  # Converte para PolyData
+maior_componente_area = maior_componente.area
+print(f"Maior componente encontrado com área: {maior_componente_area:.2f}")
+
+# Selecionar componentes maiores ou iguais a 50% da área do maior componente
+limiar_area = 0.5 * maior_componente_area
+componentes_selecionados = []
+
+for i in set(rotulados):
+    componente = conectados.threshold([i, i], scalars="RegionId").extract_surface()
+    if componente.area >= limiar_area and i != maior_componente_id:
+        componentes_selecionados.append(componente)
+        print(f"Componente {i} adicionado com área: {componente.area:.2f}")
+
+# Combinar o maior componente com os selecionados
+print("\nCombinando componentes...")
+todos_componentes = [maior_componente] + componentes_selecionados
+malha_final = pv.MultiBlock(todos_componentes).combine().extract_surface()  # Extrair superfície final
+
+# Salvar a malha resultante
+print(f"\nSalvando a malha final em: {caminho_saida}")
+salvar_stl(malha_final, caminho_saida)
+
+print("\nProcessamento concluído. Verifique o arquivo exportado no Google Drive.")
+
+# FILTRO DE MALHA STL FINAL COM LOOP PARA TODOS PACIENTES (EXCLUI COMPONENTES PEQUENOS)
+
+import pyvista as pv
+import meshio
+from google.colab import drive
+import os
+
+# Montar o Google Drive
+drive.mount('/content/drive')
+
+# Função para salvar a malha em STL usando meshio
+def salvar_stl(malha, caminho_stl):
+    """Exporta uma malha PyVista para STL usando meshio."""
+    points = malha.points
+    if not malha.is_all_triangles:
+        raise ValueError("A malha não é composta apenas por triângulos. Triangularize a malha antes de salvar.")
+    cells = malha.faces.reshape(-1, 4)[:, 1:]  # Extrair células triangulares
+    meshio.write_points_cells(caminho_stl, points, [("triangle", cells)])
+    print(f"Malha salva em: {caminho_stl}")
+
+# Caminho base da pasta de resultados
+caminho_base = '/content/drive/MyDrive/dados_projeto/Teste/resultados_controles'
+
+# Mapear os arquivos para os nomes finais
+mapa_nomes = {
+    "own_corrigida_suavizada.stl": "tibia_final.stl",
+    "skmtea_classe_1_corrigida_suavizada.stl": "cartilagem_femoral_final.stl",
+    "skmtea_classe_2_corrigida_suavizada.stl": "cartilagem_tibial_final.stl",
+    "skmtea_classe_3_corrigida_suavizada.stl": "meniscos_final.stl",
+}
+
+# Lista de pacientes
+pacientes = [f"paciente_{str(i).zfill(3)}" for i in range(1, 51)]
+
+# Processar todas as malhas de todos os pacientes
+for paciente in pacientes:
+    pasta_paciente = os.path.join(caminho_base, paciente)
+    print(f"\nProcessando malhas do {paciente}...")
+
+    for entrada, saida in mapa_nomes.items():
+        caminho_entrada = os.path.join(pasta_paciente, entrada)
+        caminho_saida = os.path.join(pasta_paciente, saida)
+
+        print(f"\nCarregando a malha: {caminho_entrada}")
+        malha = pv.read(caminho_entrada)
+
+        # Diagnóstico inicial
+        print("Diagnóstico da malha:")
+        print(f"  Número de células (faces): {malha.n_cells}")
+        print(f"  Número de pontos (vértices): {malha.n_points}")
+
+        # Triangularizar a malha para compatibilidade com STL
+        print("\nTriangulando a malha para compatibilidade com STL...")
+        malha = malha.triangulate()
+
+        # Separar componentes conectados usando o connectivity filter
+        print("\nSeparando componentes conectados...")
+        conectados = malha.connectivity()
+
+        # Extrair componentes únicos
+        rotulados = conectados["RegionId"]
+        n_componentes = len(set(rotulados))
+        print(f"Componentes encontrados: {n_componentes}")
+
+        # Identificar o maior componente baseado na área
+        maior_componente_id = max(set(rotulados), key=lambda r: conectados.threshold([r, r], scalars="RegionId").area)
+        maior_componente = conectados.threshold([maior_componente_id, maior_componente_id], scalars="RegionId")
+        maior_componente = maior_componente.extract_surface()  # Converte para PolyData
+        maior_componente_area = maior_componente.area
+        print(f"Maior componente encontrado com área: {maior_componente_area:.2f}")
+
+        # Selecionar componentes maiores ou iguais a 50% da área do maior componente
+        limiar_area = 0.1 * maior_componente_area
+        componentes_selecionados = []
+
+        for i in set(rotulados):
+            componente = conectados.threshold([i, i], scalars="RegionId").extract_surface()
+            if componente.area >= limiar_area and i != maior_componente_id:
+                componentes_selecionados.append(componente)
+                print(f"Componente {i} adicionado com área: {componente.area:.2f}")
+
+        # Combinar o maior componente com os selecionados
+        print("\nCombinando componentes...")
+        todos_componentes = [maior_componente] + componentes_selecionados
+        malha_final = pv.MultiBlock(todos_componentes).combine().extract_surface()  # Extrair superfície final
+
+        # Salvar a malha resultante
+        print(f"\nSalvando a malha final em: {caminho_saida}")
+        salvar_stl(malha_final, caminho_saida)
+
+print("\nProcessamento concluído. Verifique os arquivos exportados no Google Drive.")
+
+import pyvista as pv
+import meshio
+from google.colab import drive
 import os
 
 # Montar o Google Drive
